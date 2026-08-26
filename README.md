@@ -84,6 +84,51 @@ it is plugged in gets unplugged. The first run learns; the second one rings.
 
 ## In CI
 
+There is an Action, and a doorbell wants a schedule rather than a push.
+
+```yaml
+name: doorbell
+on:
+  schedule:
+    - cron: '0 9 * * 1'      # Monday morning
+  workflow_dispatch:
+
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vince-gonzalez/changewatch@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          create-issue: "true"
+```
+
+Commit a `changewatch.json` next to it. Almost every run will do nothing
+and say so, which is the design - you will hear from it on the week
+somebody else acts.
+
+`create-issue` is how the doorbell reaches you. Without somewhere to
+ring, a scheduled run that succeeds silently is indistinguishable from
+one that never ran.
+
+It also sets outputs, if you would rather route it yourself:
+
+| output | |
+|---|---|
+| `rang` | `true` when somebody else did something |
+| `report` | what it said |
+
+The Action carries state in `actions/cache` between runs. State is the
+whole tool: without the previous run's state every run is a first run,
+and a first run is deliberately silent, so a doorbell with no memory
+never rings at all.
+
+### Without the Action
+
 ```yaml
 - run: pip install changewatch
 - run: changewatch check

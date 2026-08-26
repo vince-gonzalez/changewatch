@@ -1,0 +1,114 @@
+name: "changewatch"
+description: "Ring when somebody else does something with your published work - a citation, a star, a mention. Silent otherwise."
+author: "F-Keys"
+
+branding:
+  icon: "bell"
+  color: "purple"
+
+inputs:
+  config:
+    description: "The changewatch.json to read."
+    required: false
+    default: "changewatch.json"
+  github-token:
+    description: "Token for the GitHub half, and for opening an issue. GITHUB_TOKEN is enough."
+    required: false
+    default: ""
+  create-issue:
+    description: "Open an issue when it rings. The doorbell has to ring somewhere."
+    required: false
+    default: "false"
+  issue-label:
+    description: "Label to put on that issue."
+    required: false
+    default: "changewatch"
+  version:
+    description: "Version of changewatch to install."
+    required: false
+    default: "changewatch"
+
+outputs:
+  rang:
+    description: "true when somebody else did something."
+    value: ${{ steps.check.outputs.rang }}
+  report:
+    description: "What it said."
+    value: ${{ steps.check.outputs.report }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install changewatch
+      shell: bash
+      run: pip install --quiet "${{ inputs.version }}"
+
+    # State is the whole tool. Without the previous run's state every
+    # run is a first run, and a first run is deliberately silent - so a
+    # doorbell with no memory never rings at all. The key changes every
+    # run so a new entry is always written; restore-keys pulls the most
+    # recent one back.
+    - name: Remember what was already there
+      uses: actions/cache@v4
+      with:
+        path: .changewatch-state.json
+        key: changewatch-${{ github.repository }}-${{ github.run_id }}
+        restore-keys: |
+          changewatch-${{ github.repository }}-
+
+    - name: Check
+      id: check
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        if [ ! -f "${{ inputs.config }}" ]; then
+          echo "::error::${{ inputs.config }} not found. Run 'changewatch init' and commit it."
+          exit 1
+        fi
+        [ "${{ inputs.config }}" = "changewatch.json" ] || cp "${{ inputs.config }}" changewatch.json
+
+        set +e
+        OUT=$(changewatch check 2>&1)
+        CODE=$?
+        set -e
+        echo "$OUT"
+
+        # It exits 0 whether or not anything happened - silence is a
+        # normal result, not a failure - so the ring is read from what
+        # it said, never from the exit code.
+        if [ $CODE -ne 0 ]; then
+          echo "::error::changewatch exited $CODE"
+          echo "rang=false" >> "$GITHUB_OUTPUT"
+          exit $CODE
+        fi
+
+        if echo "$OUT" | grep -q "somebody did something"; then
+          echo "rang=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "rang=false" >> "$GITHUB_OUTPUT"
+        fi
+        {
+          echo "report<<CHANGEWATCH_EOF"
+          echo "$OUT"
+          echo "CHANGEWATCH_EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Ring
+      if: steps.check.outputs.rang == 'true' && inputs.create-issue == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        printf '%s\n' "${{ steps.check.outputs.report }}" > /tmp/cw-body.md
+        printf '\n---\n[changewatch](https://github.com/vince-gonzalez/changewatch) - run %s\n' \
+          "${{ github.run_id }}" >> /tmp/cw-body.md
+        gh issue create \
+          --repo "${{ github.repository }}" \
+          --title "changewatch: somebody did something" \
+          --label "${{ inputs.issue-label }}" \
+          --body-file /tmp/cw-body.md

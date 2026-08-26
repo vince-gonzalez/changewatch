@@ -41,3 +41,53 @@ jobs:
             exit 1
           fi
           echo "the wheel installs, runs, and refuses an empty identity"
+
+  # And the Action, against this repository's own published work.
+  #
+  # The assertion is that it stays SILENT and still succeeds. A doorbell
+  # is judged on the days nothing happens: an action that fails, warns
+  # or rings on a quiet run gets removed from the workflow within a
+  # week, and is then not there on the day something real arrives.
+  action:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Action installs `changewatch` from PyPI, which is right for
+      # everyone else and circular here: this repository IS the package.
+      # Pointing it at the checkout exercises the composite as written.
+      - name: A config naming work that exists
+        run: |
+          cat > changewatch.json <<'JSON'
+          {
+            "you": {
+              "orcid": "0009-0005-3640-014X",
+              "names": ["Vincent Gonzalez"],
+              "github_logins": ["vince-gonzalez"]
+            },
+            "github_repos": ["vince-gonzalez/changewatch"],
+            "pypi": ["changewatch"],
+            "npm": [],
+            "mention_phrases": [],
+            "step": 2.0
+          }
+          JSON
+
+      - id: doorbell
+        uses: ./
+        with:
+          config: changewatch.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          create-issue: "false"
+          version: "."
+
+      - name: A first run learns, and never rings
+        run: |
+          echo "rang=${{ steps.doorbell.outputs.rang }}"
+          if [ "${{ steps.doorbell.outputs.rang }}" != "false" ]; then
+            echo "::error::the first run rang. It is supposed to learn quietly."
+            exit 1
+          fi
+          echo "silent, and exited clean - which is the whole product"
