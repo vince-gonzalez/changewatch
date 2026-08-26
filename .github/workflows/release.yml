@@ -2,7 +2,15 @@ name: release
 
 on:
   push:
-    tags: ['v*']
+    # v*.*.* only, never a bare v1.
+    #
+    # This repository is a package AND an Action, and those use two
+    # different tag namespaces. Actions are referenced by a moving major
+    # tag - uses: ...@v1 - while a release here is v<version>. With
+    # 'v*' the Action's v1 tag started a publish that tried to ship
+    # version "1", and the version gate below caught it. The gate
+    # working is not a reason to keep handing it the wrong tags.
+    tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       version: { description: 'Version, without the v', required: true }
