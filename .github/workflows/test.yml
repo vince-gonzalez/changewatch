@@ -1,0 +1,43 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.8', '3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # No network. Every source is a fixture, because a test that needs
+      # the internet fails for reasons nobody caused.
+      - run: python tests/test_doorbell.py
+
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet build && python -m build
+      - run: |
+          python -m venv /tmp/v
+          /tmp/v/bin/pip install --quiet dist/*.whl
+          /tmp/v/bin/changewatch --version
+          cd /tmp && /tmp/v/bin/changewatch init
+          # No config filled in, so it must refuse rather than report clean.
+          if /tmp/v/bin/changewatch check; then
+            echo "::error::an unconfigured run reported success"
+            exit 1
+          fi
+          echo "the wheel installs, runs, and refuses an empty identity"

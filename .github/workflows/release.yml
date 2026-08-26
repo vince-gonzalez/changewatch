@@ -1,0 +1,49 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Version, without the v', required: true }
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Refuse to ship a version the package does not claim
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAGGED="${{ inputs.version }}"
+          else
+            TAGGED="${GITHUB_REF#refs/tags/v}"
+          fi
+          DECLARED=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
+          echo "pyproject: $DECLARED   tag: $TAGGED"
+          [ "$DECLARED" = "$TAGGED" ] || { echo "::error::they disagree"; exit 1; }
+      - run: python tests/test_doorbell.py
+      - run: |
+          pip install --quiet --upgrade build twine
+          python -m build && python -m twine check dist/*
+      - run: |
+          python -m venv /tmp/verify
+          /tmp/verify/bin/pip install --quiet dist/*.whl
+          /tmp/verify/bin/changewatch --version
+      - name: Publish to PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          if [ -z "$TWINE_PASSWORD" ]; then
+            echo "PYPI_TOKEN is not set on this repository - skipping."
+            echo "gh secret set PYPI_TOKEN --repo vince-gonzalez/changewatch"
+            exit 0
+          fi
+          python -m twine upload dist/*
